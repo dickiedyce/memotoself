@@ -39,13 +39,56 @@ final class ShareViewController: UIViewController {
             return
         }
 
-        // Collect a URL first (public.url), falling back to plain text.
+        // Collect a file attachment (PDF, file), a URL, and/or plain text.
+        var capturedFile: URL?
+        var capturedFileName: String?
         var capturedURL: URL?
         var capturedText: String?
         let group = DispatchGroup()
 
         for provider in providers {
-            if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
+            // 1) A real file: PDF, image, document, anything with a fileURL.
+            if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                group.enter()
+                provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                    if capturedFile == nil {
+                        if let src = item as? URL {
+                            capturedFile = self.copyToTemp(src)
+                            capturedFileName = src.lastPathComponent
+                        } else if let data = item as? Data,
+                                  let str = String(data: data, encoding: .utf8),
+                                  let src = URL(string: str) {
+                            capturedFile = self.copyToTemp(src)
+                            capturedFileName = src.lastPathComponent
+                        }
+                    }
+                    group.leave()
+                }
+            } else if provider.hasItemConformingToTypeIdentifier(UTType.data.identifier)
+                        || provider.hasItemConformingToTypeIdentifier(UTType.pdf.identifier)
+                        || provider.hasItemConformingToTypeIdentifier(UTType.item.identifier) {
+                // 2) Raw data (e.g. a PDF shared from Mail/Files as NSData).
+                group.enter()
+                let typeID = provider.hasItemConformingToTypeIdentifier(UTType.pdf.identifier)
+                    ? UTType.pdf.identifier : UTType.data.identifier
+                provider.loadItem(forTypeIdentifier: typeID, options: nil) { item, _ in
+                    if capturedFile == nil {
+                        var data: Data?
+                        if let d = item as? Data { data = d }
+                        else if let s = item as? NSData { data = s as Data }
+                        else if let url = item as? URL { // sometimes a file URL
+                            capturedFile = self.copyToTemp(url)
+                            capturedFileName = url.lastPathComponent
+                        }
+                        if let data {
+                            let name = self.guessFileName(for: typeID, data: data)
+                            capturedFile = self.writeDataToTemp(data, name: name)
+                            capturedFileName = name
+                        }
+                    }
+                    group.leave()
+                }
+            } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
                 group.enter()
                 provider.loadItem(forTypeIdentifier: UTType.url.identifier, options: nil) { item, _ in
                     if capturedURL == nil, let url = item as? URL {
@@ -71,14 +114,61 @@ final class ShareViewController: UIViewController {
             guard let self else { return }
             let text = capturedText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let url = capturedURL
-            if text.isEmpty && url == nil {
+            let file = capturedFile
+            if text.isEmpty && url == nil && file == nil {
                 self.finish(with: "Nothing to share.")
                 return
             }
-            let display = text.isEmpty ? (url?.host() ?? url?.absoluteString ?? "Shared link") : text
-            let item = CaptureItem(text: display, url: url, delivery: .wakeOnly)
+            let display: String
+            if !text.isEmpty {
+                display = text
+            } else if let fileName = capturedFileName {
+                display = fileName
+            } else {
+                display = url?.host() ?? url?.absoluteString ?? "Shared item"
+            }
+            let item = CaptureItem(
+                text: display,
+                url: url,
+                delivery: .wakeOnly,
+                attachmentFileName: capturedFileName,
+                attachmentURL: file
+            )
             self.save(item)
         }
+    }
+
+    // MARK: - File helpers
+
+    /// Copy a source file URL into our sandbox temp dir so it survives the
+    /// share sheet's lifetime and can be uploaded as a CKAsset.
+    private func copyToTemp(_ src: URL) -> URL? {
+        let dst = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString + "-" + src.lastPathComponent)
+        do {
+            try FileManager.default.copyItem(at: src, to: dst)
+            return dst
+        } catch {
+            return src
+        }
+    }
+
+    private func writeDataToTemp(_ data: Data, name: String) -> URL? {
+        let dst = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "-" + name)
+        do {
+            try data.write(to: dst)
+            return dst
+        } catch {
+            return nil
+        }
+    }
+
+    private func guessFileName(for typeID: String, data: Data) -> String {
+        if typeID == UTType.pdf.identifier || (data.starts(with: [0x25, 0x50, 0x44, 0x46])) {
+            return "document.pdf"
+        }
+        if typeID == UTType.image.identifier { return "image.png" }
+        return "attachment.bin"
     }
 
     private func save(_ item: CaptureItem) {

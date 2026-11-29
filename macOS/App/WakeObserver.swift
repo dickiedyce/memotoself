@@ -50,7 +50,9 @@ final class WakeObserver: @unchecked Sendable {
     private func refresh(_ items: [CaptureItem]?) {
         let items = items ?? CloudKitStore.shared.items
         let pending = CaptureItem.pending(items)
-        if pending.isEmpty {
+        // Respect the "Show reminder panel when my Mac wakes" preference.
+        let showPanel = UserDefaults.standard.object(forKey: "showWakePanel") as? Bool ?? true
+        if pending.isEmpty || !showPanel {
             panel.close()
         } else {
             panel.show(items: pending)

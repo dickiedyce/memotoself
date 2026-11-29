@@ -10,6 +10,11 @@ struct MemoToSelfMacApp: App {
             MenuBarView()
         }
         .menuBarExtraStyle(.window)
+
+        // Preferences pane (Cmd-,).
+        Settings {
+            SettingsView()
+        }
     }
 }
 

@@ -49,16 +49,50 @@ public enum CaptureItemRecord {
     }
 
     public static func item(from record: CKRecord) -> CaptureItem {
-        CaptureItem(
+        let name = record[fAttachmentName] as? String
+        // A fetched CKAsset's fileURL points at a temp file CloudKit owns and
+        // will delete. Copy it to a stable local file so it can be opened later.
+        let localURL = (record[fAttachment] as? CKAsset).flatMap {
+            materialize(asset: $0, preferredName: name)
+        }
+        return CaptureItem(
             id: record.recordID.recordName,
             text: record[fText] as? String ?? "",
             url: (record[fURL] as? String).flatMap(URL.init(string:)),
             delivery: (record[fDelivery] as? String).flatMap(CaptureItem.Delivery.init(rawValue:)) ?? .wakeOnly,
             fireDate: record[fFireDate] as? Date,
-            attachmentFileName: record[fAttachmentName] as? String,
-            attachmentURL: (record[fAttachment] as? CKAsset)?.fileURL,
+            attachmentFileName: name,
+            attachmentURL: localURL,
             createdAt: record[fCreatedAt] as? Date ?? record.creationDate ?? .now,
             done: (record[fDone] as? Int) ?? 0 != 0
         )
+    }
+
+    /// Copy a downloaded CKAsset from CloudKit's temp location to a stable file
+    /// under Application Support, preserving the filename/extension so the file
+    /// opens with the right app (e.g. PDFs open in Preview).
+    private static func materialize(asset: CKAsset, preferredName: String?) -> URL? {
+        guard let src = asset.fileURL else { return nil }
+        let fm = FileManager.default
+        guard let dir = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return src
+        }
+        let folder = dir.appendingPathComponent("MemoToSelf/Attachments", isDirectory: true)
+        try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+
+        var name = preferredName ?? src.lastPathComponent
+        if name.isEmpty { name = "attachment-\(UUID().uuidString)" }
+        // Avoid collisions across items with the same filename.
+        let dest = folder.appendingPathComponent(name)
+        if fm.fileExists(atPath: dest.path) {
+            let base = dest.deletingPathExtension().lastPathComponent
+            let ext = dest.pathExtension
+            let unique = "\(base)-\(UUID().uuidString.prefix(8))" + (ext.isEmpty ? "" : ".\(ext)")
+            let uniqueDest = folder.appendingPathComponent(unique)
+            if (try? fm.copyItem(at: src, to: uniqueDest)) != nil { return uniqueDest }
+            return src
+        }
+        if (try? fm.copyItem(at: src, to: dest)) != nil { return dest }
+        return src
     }
 }

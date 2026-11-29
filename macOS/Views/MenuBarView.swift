@@ -31,19 +31,40 @@ struct MenuBarView: View {
                     .padding(.vertical, 8)
             } else {
                 ForEach(pending) { item in
-                    HStack {
+                    HStack(spacing: 8) {
                         Button {
                             done(item)
                         } label: {
                             Image(systemName: "circle")
                         }
                         .buttonStyle(.plain)
-                        Text(item.text)
-                            .lineLimit(2)
+                        .help("Mark done")
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.text)
+                                .lineLimit(2)
+                            if item.attachmentFileName != nil {
+                                Label(item.attachmentFileName ?? "Attachment", systemImage: "paperclip")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            } else if let host = item.url?.host() {
+                                Label(host, systemImage: "link")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
                         Spacer()
-                        if item.url != nil {
-                            Image(systemName: "link")
-                                .foregroundStyle(.secondary)
+
+                        if item.url != nil || item.attachmentURL != nil {
+                            Button {
+                                open(item)
+                            } label: {
+                                Image(systemName: item.attachmentURL != nil ? "doc" : "arrow.up.forward.app")
+                            }
+                            .buttonStyle(.borderless)
+                            .help(item.attachmentURL != nil ? "Open attachment" : "Open link")
                         }
                     }
                 }
@@ -58,6 +79,9 @@ struct MenuBarView: View {
                         .lineLimit(2)
                 }
                 Spacer()
+                Button("Settings…") {
+                    openSettings()
+                }
                 Button("Quit") { NSApp.terminate(nil) }
             }
         }
@@ -85,9 +109,12 @@ struct MenuBarView: View {
         let text = draft.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return }
         saving = true
+        // Honor the "New reminders show" preference from Settings.
+        let raw = UserDefaults.standard.string(forKey: "defaultDelivery") ?? CaptureItem.Delivery.wakeOnly.rawValue
+        let delivery = CaptureItem.Delivery(rawValue: raw) ?? .wakeOnly
         Task {
             try? await CloudKitStore.shared.save(
-                CaptureItem(text: text, delivery: .wakeOnly)
+                CaptureItem(text: text, delivery: delivery)
             )
             await MainActor.run {
                 draft = ""
@@ -98,5 +125,23 @@ struct MenuBarView: View {
 
     private func done(_ item: CaptureItem) {
         Task { try? await CloudKitStore.shared.markDone(id: item.id) }
+    }
+
+    private func openSettings() {
+        NSApp.activate(ignoringOtherApps: true)
+        // Open the standard Settings window (Cmd-,).
+        if #available(macOS 14.0, *) {
+            NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        } else {
+            NSApp.sendAction(Selector(("showPreferencesWindow:")), to: nil, from: nil)
+        }
+    }
+
+    private func open(_ item: CaptureItem) {
+        if let file = item.attachmentURL {
+            NSWorkspace.shared.open(file)
+        } else if let url = item.url {
+            NSWorkspace.shared.open(url)
+        }
     }
 }
