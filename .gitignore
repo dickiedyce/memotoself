@@ -1,0 +1,17 @@
+# Xcode / build
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xcodeproj
+!MemoToSelf.xcodeproj/project.yml
+
+# Local secrets
+Config/Team.xcconfig
+
+# macOS
+.DS_Store
+
+# Swift Package Manager
+.build/
+.swiftpm/

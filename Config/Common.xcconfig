@@ -1,0 +1,9 @@
+// Common build settings shared by all targets.
+// Team-specific settings live in Team.xcconfig (git-ignored).
+#include? "Team.xcconfig"
+
+// Allow local dev builds without a paid account if no team is configured.
+CODE_SIGN_STYLE = Automatic
+CODE_SIGN_IDENTITY = -
+ENABLE_HARDENED_RUNTIME = YES
+ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES

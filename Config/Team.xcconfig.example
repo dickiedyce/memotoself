@@ -1,0 +1,4 @@
+// Copy this file to Config/Team.xcconfig and fill in your Apple Developer
+// Team ID (Xcode > Settings > Accounts > select your team > Team ID).
+// A free personal team works fine for local builds.
+DEVELOPMENT_TEAM = G3542RBKQY

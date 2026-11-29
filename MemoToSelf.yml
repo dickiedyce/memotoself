@@ -1,0 +1,69 @@
+name: MemoToSelf
+options:
+  bundleIdPrefix: com.tinyarmies
+  deploymentTarget:
+    macOS: "14.0"
+    iOS: "17.0"
+    watchOS: "10.0"
+  createIntermediateGroups: true
+  xcodeVersion: "16.0"
+
+configFiles:
+  Debug: Config/Common.xcconfig
+  Release: Config/Common.xcconfig
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+
+targetTemplates:
+  AppCommon:
+    type: application
+    info:
+      path: ../../Info/PLACEHOLDER-Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tinyarmies.memotoself.${PRODUCT_NAME:rfc1034identifier}
+        GENERATE_INFOPLIST_FILE: NO
+
+targets:
+  MemoToSelf:
+    templates: [AppCommon]
+    platform: macOS
+    info:
+      path: ../../Info/MemoToSelf-Info.plist
+    sources:
+      - path: Shared
+      - path: macOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tinyarmies.memotoself
+        INFOPLIST_KEY_LSUIElement: YES
+
+  MemoToSelf-iOS:
+    templates: [AppCommon]
+    platform: iOS
+    info:
+      path: ../../Info/MemoToSelf-iOS-Info.plist
+    sources:
+      - path: Shared
+      - path: iOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tinyarmies.memotoself.ios
+
+  MemoToSelf-watchOS:
+    templates: [AppCommon]
+    platform: watchOS
+    info:
+      path: ../../Info/MemoToSelf-watchOS-Info.plist
+    sources:
+      - path: Shared
+      - path: watchOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tinyarmies.memotoself.watch
