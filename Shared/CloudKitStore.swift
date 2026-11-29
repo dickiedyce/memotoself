@@ -21,7 +21,67 @@ public final class CloudKitStore: @unchecked Sendable {
 
     /// CloudKit container. Must be enabled (iCloud → CloudKit) on every target.
     /// Change this to your own identifier if you rename the bundle IDs.
-    public static let containerIdentifier = "iCloud.com.tinyarmies.memotoself"
+    /// CloudKit container identifier, read at runtime from the app's embedded
+    /// entitlements (`com.apple.developer.icloud-container-identifiers`). The
+    /// entitlement is always present and correct in a properly signed build, so
+    /// this works on every platform without hard-coding an account-specific
+    /// identifier. Falls back to the build-setting-derived Info.plist key, then
+    /// to a placeholder.
+    public static let containerIdentifier: String = {
+        if let containers = CloudKitStore.embeddedEntitlements()["com.apple.developer.icloud-container-identifiers"] as? [String],
+           let id = containers.first, !id.isEmpty {
+            return id
+        }
+        if let id = Bundle.main.object(forInfoDictionaryKey: "MemoToSelfContainerId") as? String,
+           !id.isEmpty, !id.contains("$(") {
+            return id
+        }
+        return "iCloud.com.example.memotoself"
+    }()
+
+    /// The app's embedded entitlements dict, or an empty dict.
+    static func embeddedEntitlements() -> [String: Any] {
+        #if os(macOS)
+        var dynamicCode: SecCode?
+        guard SecCodeCopySelf([], &dynamicCode) == errSecSuccess, let dynamicCode else {
+            return [:]
+        }
+        var staticCode: SecStaticCode?
+        guard SecCodeCopyStaticCode(dynamicCode, [], &staticCode) == errSecSuccess, let staticCode else {
+            return [:]
+        }
+        var info: CFDictionary?
+        guard SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: 0), &info) == errSecSuccess,
+              let info = info as? [String: Any] else {
+            return [:]
+        }
+        return info[kSecCodeInfoEntitlementsDict as String] as? [String: Any] ?? [:]
+        #else
+        // On iOS/watchOS the entitlement is embedded in the provisioning
+        // profile. Read it from the embedded.mobileprovision's plist.
+        return entitlementsFromProvisioningProfile() ?? [:]
+        #endif
+    }
+
+    #if !os(macOS)
+    private static func entitlementsFromProvisioningProfile() -> [String: Any]? {
+        guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision") else {
+            return nil
+        }
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        // The .mobileprovision is a CMS-wrapped plist; extract the XML plist
+        // between the "<?xml" and "</plist>" markers.
+        guard let start = data.range(of: Data("<?xml".utf8)),
+              let end = data.range(of: Data("</plist>".utf8), in: start.lowerBound..<data.endIndex) else {
+            return nil
+        }
+        let plistData = data[start.lowerBound..<end.upperBound]
+        guard let dict = try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil) as? [String: Any] else {
+            return nil
+        }
+        return dict["Entitlements"] as? [String: Any]
+    }
+    #endif
 
     /// Set if CloudKit could not be initialized (e.g. missing entitlement).
     /// When non-nil, all operations no-op and the UI shows a helpful message.
@@ -41,41 +101,42 @@ public final class CloudKitStore: @unchecked Sendable {
         // CKContainer(identifier:) traps when the process lacks the
         // com.apple.developer.icloud-services (CloudKit) entitlement, so
         // verify first and degrade gracefully.
-        guard hasCloudKitEntitlement else {
-            setupError = "This build is missing the iCloud (CloudKit) entitlement. In Xcode, select the app target → Signing & Capabilities → + iCloud → tick CloudKit, then rebuild. (No sign-in required — ever.)"
+        if let missing = Self.missingCloudKitEntitlement() {
+            setupError = "This build is missing the iCloud (CloudKit) entitlement (\(missing)). In Xcode, select the app target → Signing & Capabilities → + iCloud → tick CloudKit, then rebuild. (No sign-in required — ever.)"
             return
         }
         container = CKContainer(identifier: Self.containerIdentifier)
         database = container?.privateCloudDatabase
     }
 
-    private var hasCloudKitEntitlement: Bool {
-        guard
-            let entitlements = Bundle.main.object(forInfoDictionaryKey: "Entitlements") as? [String: Any]
-        else {
-            // For local/dev builds the entitlement is embedded in the code
-            // signature, not Info.plist. Ask SecCode instead.
-            return codeSignatureHasCloudKit
-        }
-        let services = entitlements["com.apple.developer.icloud-services"] as? [String]
-        return services?.contains("CloudKit") == true
-    }
-
-    private var codeSignatureHasCloudKit: Bool {
+    /// Returns nil when CloudKit is properly entitled; otherwise the reason.
+    ///
+    /// `SecCode` signature introspection is macOS-only. On iOS/watchOS the
+    /// CloudKit entitlement is enforced at install time (App Store / TestFlight
+    /// or an Xcode-signed build), so we optimistically proceed — a missing
+    /// entitlement there surfaces as a CloudKit error, not a crash.
+    private static func missingCloudKitEntitlement() -> String? {
+        #if os(macOS)
         var dynamicCode: SecCode?
         guard SecCodeCopySelf([], &dynamicCode) == errSecSuccess, let dynamicCode else {
-            return false
+            return "SecCodeCopySelf failed"
         }
         var staticCode: SecStaticCode?
         guard SecCodeCopyStaticCode(dynamicCode, [], &staticCode) == errSecSuccess, let staticCode else {
-            return false
+            return "SecCodeCopyStaticCode failed"
         }
         var info: CFDictionary?
-        guard SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSRequirementInformation), &info) == errSecSuccess,
-              let info = info as? [String: Any] else { return false }
-        let entitlements = info["entitlements"] as? [String: Any] ?? [:]
+        guard SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: 0), &info) == errSecSuccess,
+              let info = info as? [String: Any] else {
+            return "SecCodeCopySigningInformation failed"
+        }
+        let entitlements = info[kSecCodeInfoEntitlementsDict as String] as? [String: Any] ?? [:]
         let services = entitlements["com.apple.developer.icloud-services"] as? [String]
-        return services?.contains("CloudKit") == true
+        if services?.contains("CloudKit") == true { return nil }
+        return "com.apple.developer.icloud-services missing (found: \(services ?? []))"
+        #else
+        return nil // can't introspect signature on iOS/watchOS; assume entitled
+        #endif
     }
 
     // MARK: - Account
@@ -191,35 +252,59 @@ public final class CloudKitStore: @unchecked Sendable {
 
     // MARK: - Read
 
+    /// Fetch every record in the zone using `CKFetchRecordZoneChangesOperation`.
+    /// This is the correct CloudKit pattern for "all records in my private zone"
+    /// and, unlike `CKQuery`, requires **no** fields to be marked queryable in
+    /// the schema — so it works immediately after the record type is created.
     public func fetchItems() async throws -> [CaptureItem] {
         guard let database else {
             throw StoreError.unavailable(setupError ?? "CloudKit is not available.")
         }
         try await ensureZone()
         let zoneID = CaptureItemRecord.zone.zoneID
-        var all: [CaptureItem] = []
-        var cursor: CKQueryOperation.Cursor?
 
-        let predicate = NSPredicate(value: true)
-        let query = CKQuery(recordType: CaptureItemRecord.recordType, predicate: predicate)
-        query.sortDescriptors = [NSSortDescriptor(key: CaptureItemRecord.fCreatedAt, ascending: true)]
-
-        repeat {
-            let (results, next): ([(CKRecord.ID, Result<CKRecord, Error>)], CKQueryOperation.Cursor?)
-            if let cursor {
-                (results, next) = try await database.records(continuingMatchFrom: cursor)
-            } else {
-                (results, next) = try await database.records(matching: query, inZoneWith: zoneID, desiredKeys: nil, resultsLimit: 100)
+        let fetched: [CaptureItem] = try await withCheckedThrowingContinuation { continuation in
+            var all: [CaptureItem] = []
+            var resumed = false
+            func finishOnce(_ result: Result<[CaptureItem], Error>) {
+                guard !resumed else { return }
+                resumed = true
+                continuation.resume(with: result)
             }
-            for case .success(let record) in results.map({ $0.1 }) {
-                all.append(CaptureItemRecord.item(from: record))
-            }
-            cursor = next
-        } while cursor != nil
 
-        let snapshot = all
+            let config = CKFetchRecordZoneChangesOperation.ZoneConfiguration()
+            config.previousServerChangeToken = nil // full fetch; fine for small zones
+
+            let op = CKFetchRecordZoneChangesOperation(
+                recordZoneIDs: [zoneID],
+                configurationsByRecordZoneID: [zoneID: config]
+            )
+            op.recordWasChangedBlock = { _, result in
+                if case .success(let record) = result {
+                    if record.recordType == CaptureItemRecord.recordType {
+                        all.append(CaptureItemRecord.item(from: record))
+                    }
+                }
+            }
+            op.recordZoneChangeTokensUpdatedBlock = { _, _, _ in }
+            op.recordZoneFetchCompletionBlock = { _, _, _, _, error in
+                if let error {
+                    finishOnce(.failure(error))
+                }
+            }
+            op.fetchRecordZoneChangesCompletionBlock = { error in
+                if let error {
+                    finishOnce(.failure(error))
+                } else {
+                    finishOnce(.success(all))
+                }
+            }
+            database.add(op)
+        }
+
+        let snapshot = fetched.sorted { $0.createdAt < $1.createdAt }
         await updateCache { _ in snapshot }
-        return all
+        return snapshot
     }
 
     /// Items currently known to this device (in-memory cache).
@@ -250,5 +335,40 @@ public final class CloudKitStore: @unchecked Sendable {
             return cache
         }
         NotificationCenter.default.post(name: Self.itemsChanged, object: snapshot)
+    }
+}
+// MARK: - Self test hook
+extension CloudKitStore {
+    /// Called from main() when launched with -memotoself-selftest.
+    public static func runSelfTestIfRequested() {
+        guard CommandLine.arguments.contains("-memotoself-selftest") else { return }
+        print("[selftest] starting")
+        Task {
+            let container = CKContainer(identifier: containerIdentifier)
+            let state = await shared.accountState()
+            print("[selftest] account:", state.explanation)
+            guard state.isReady else {
+                print("[selftest] FAIL: account not ready")
+                Foundation.exit(2)
+            }
+            let probe = CaptureItem(text: "memotoself selftest \(Date())", delivery: .immediate)
+            do {
+                try await shared.save(probe)
+                print("[selftest] save: ok")
+            } catch {
+                print("[selftest] FAIL save:", error.localizedDescription)
+                Foundation.exit(3)
+            }
+            do {
+                let items = try await shared.fetchItems()
+                let found = items.contains { $0.id == probe.id }
+                print("[selftest] fetch:", found ? "ok (item round-tripped)" : "FAIL (item missing)")
+                try? await shared.delete(id: probe.id)
+                Foundation.exit(found ? 0 : 4)
+            } catch {
+                print("[selftest] FAIL fetch:", error.localizedDescription)
+                Foundation.exit(5)
+            }
+        }
     }
 }

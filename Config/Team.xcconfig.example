@@ -1,4 +1,10 @@
-// Copy this file to Config/Team.xcconfig and fill in your Apple Developer
-// Team ID (Xcode > Settings > Accounts > select your team > Team ID).
-// A free personal team works fine for local builds.
-DEVELOPMENT_TEAM = G3542RBKQY
+// Copy this file to Config/Team.xcconfig and fill in your own values.
+// Config/Team.xcconfig is git-ignored — never commit it.
+
+// Your Apple Developer Team ID (Xcode > Settings > Accounts).
+DEVELOPMENT_TEAM = YOUR_TEAM_ID_HERE
+
+// Your namespace (reverse-DNS). The CloudKit container is derived from this:
+//   iCloud.<BUNDLE_ID_PREFIX>.memotoself
+// so it lives under YOUR Apple account.
+BUNDLE_ID_PREFIX = com.yourname

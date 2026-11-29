@@ -24,46 +24,87 @@ targetTemplates:
   AppCommon:
     type: application
     info:
-      path: ../../Info/PLACEHOLDER-Info.plist
+      path: Info/PLACEHOLDER-Info.plist
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.tinyarmies.memotoself.${PRODUCT_NAME:rfc1034identifier}
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).memotoself.${PRODUCT_NAME:rfc1034identifier}
         GENERATE_INFOPLIST_FILE: NO
+        DONT_GENERATE_INFOPLIST_FILE: YES
 
 targets:
   MemoToSelf:
-    templates: [AppCommon]
+    type: application
     platform: macOS
-    info:
-      path: ../../Info/MemoToSelf-Info.plist
     sources:
       - path: Shared
       - path: macOS
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.tinyarmies.memotoself
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).memotoself
+        INFOPLIST_FILE: Info/MemoToSelf-Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        DONT_GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_LSUIElement: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 
   MemoToSelf-iOS:
     templates: [AppCommon]
     platform: iOS
     info:
-      path: ../../Info/MemoToSelf-iOS-Info.plist
+      path: Info/MemoToSelf-iOS-Info.plist
     sources:
       - path: Shared
       - path: iOS
+    dependencies:
+      - target: MemoToSelf-ShareExtension
+        embed: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.tinyarmies.memotoself.ios
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).memotoself.ios
 
-  MemoToSelf-watchOS:
-    templates: [AppCommon]
-    platform: watchOS
-    info:
-      path: ../../Info/MemoToSelf-watchOS-Info.plist
+  MemoToSelf-ShareExtension:
+    type: app-extension
+    platform: iOS
     sources:
       - path: Shared
-      - path: watchOS
+      - path: iOS/ShareExtension
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.tinyarmies.memotoself.watch
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).memotoself.ios.shareextension
+        INFOPLIST_FILE: Info/MemoToSelf-ShareExtension-Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        DONT_GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_ENTITLEMENTS: Config/CloudKitShare.entitlements
+        SKIP_INSTALL: YES
+
+  MemoToSelf-watchOS:
+    type: application
+    platform: watchOS
+    sources:
+      - path: Shared
+      - path: watchOS/App
+      - path: watchOS/Assets.xcassets
+    dependencies:
+      - target: MemoToSelf-Widget
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).memotoself.ios.watch
+        INFOPLIST_FILE: Info/MemoToSelf-watchOS-Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        DONT_GENERATE_INFOPLIST_FILE: YES
+
+  MemoToSelf-Widget:
+    type: app-extension
+    platform: watchOS
+    sources:
+      - path: Shared
+      - path: watchOS/Complication
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).memotoself.ios.watch.widget
+        INFOPLIST_FILE: Info/MemoToSelf-Widget-Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        DONT_GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_ENTITLEMENTS: Config/CloudKitShare.entitlements
+        SKIP_INSTALL: YES

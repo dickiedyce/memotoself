@@ -21,6 +21,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Never show a Dock icon; this is a background companion.
         NSApp.setActivationPolicy(.accessory)
 
+        // One-shot self test: `MemoToSelf -memotoself-selftest`
+        // (dispatched so the Security-framework entitlement check runs
+        // off the main thread)
+        DispatchQueue.global().async {
+            CloudKitStore.runSelfTestIfRequested()
+        }
+
         wake.start()
         push.register()
 
