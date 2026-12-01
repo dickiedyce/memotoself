@@ -47,8 +47,26 @@ final class ShareViewController: UIViewController {
         let group = DispatchGroup()
 
         for provider in providers {
-            // 1) A real file: PDF, image, document, anything with a fileURL.
+            // Pick the most specific file-ish type the provider offers, so we
+            // get a real filename (via loadFileRepresentation) instead of
+            // raw bytes that we have to guess a name for.
+            let fileTypes = provider.registeredTypeIdentifiers.compactMap { UTType($0) }
+            let bestFileType = fileTypes
+                .filter { $0.conforms(to: .data) && !$0.conforms(to: .url) && !$0.conforms(to: .text) }
+                .sorted { a, b in
+                    // Prefer more specific types (image, pdf, movie…) over generic data.
+                    let rank: (UTType) -> Int = { t in
+                        if t.conforms(to: .pdf) { return 0 }
+                        if t.conforms(to: .image) { return 1 }
+                        if t.conforms(to: .movie) || t.conforms(to: .audio) { return 2 }
+                        if t.conforms(to: .text) || t.conforms(to: .json) || t.conforms(to: .xml) { return 3 }
+                        return 4
+                    }
+                    return rank(a) < rank(b)
+                }.first
+
             if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                // 1) A real file URL — the source keeps its filename.
                 group.enter()
                 provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
                     if capturedFile == nil {
@@ -60,6 +78,31 @@ final class ShareViewController: UIViewController {
                                   let src = URL(string: str) {
                             capturedFile = self.copyToTemp(src)
                             capturedFileName = src.lastPathComponent
+                        } else if let array = item as? [Any],
+                                  let urlString = array.first as? String,
+                                  let src = URL(string: urlString),
+                                  src.isFileURL {
+                            // Some share sources hand back [url, title, metadata]
+                            // instead of a bare URL. Only treat as a file if the
+                            // URL is a real file path, not a web URL.
+                            capturedFile = self.copyToTemp(src)
+                            capturedFileName = src.lastPathComponent
+                        }
+                    }
+                    group.leave()
+                }
+            } else if let fileType = bestFileType {
+                // 2) A file-ish attachment. Prefer loadFileRepresentation,
+                //    which gives us the real filename + extension.
+                group.enter()
+                let suggested = provider.suggestedName
+                provider.loadFileRepresentation(forTypeIdentifier: fileType.identifier) { src, _ in
+                    if capturedFile == nil {
+                        if let src {
+                            // loadFileRepresentation gives a temp file; copy it
+                            // to our sandbox, preserving the real name if we can.
+                            capturedFile = self.copyToTemp(src, preferredName: suggested ?? src.lastPathComponent)
+                            capturedFileName = suggested ?? src.lastPathComponent
                         }
                     }
                     group.leave()
@@ -67,7 +110,7 @@ final class ShareViewController: UIViewController {
             } else if provider.hasItemConformingToTypeIdentifier(UTType.data.identifier)
                         || provider.hasItemConformingToTypeIdentifier(UTType.pdf.identifier)
                         || provider.hasItemConformingToTypeIdentifier(UTType.item.identifier) {
-                // 2) Raw data (e.g. a PDF shared from Mail/Files as NSData).
+                // 3) Fallback: raw data (e.g. a PDF shared from Mail/Files as NSData).
                 group.enter()
                 let typeID = provider.hasItemConformingToTypeIdentifier(UTType.pdf.identifier)
                     ? UTType.pdf.identifier : UTType.data.identifier
@@ -77,11 +120,27 @@ final class ShareViewController: UIViewController {
                         if let d = item as? Data { data = d }
                         else if let s = item as? NSData { data = s as Data }
                         else if let url = item as? URL { // sometimes a file URL
-                            capturedFile = self.copyToTemp(url)
-                            capturedFileName = url.lastPathComponent
+                            if url.isFileURL {
+                                capturedFile = self.copyToTemp(url)
+                                capturedFileName = url.lastPathComponent
+                            } else if capturedURL == nil {
+                                capturedURL = url
+                            }
+                        } else if let array = item as? [Any],
+                                  let urlString = array.first as? String,
+                                  let url = URL(string: urlString) {
+                            // [url, title, metadata] tuple. Treat as a link,
+                            // not as file data — or the plist serialization
+                            // gets saved as a bogus .bin attachment.
+                            if url.isFileURL {
+                                capturedFile = self.copyToTemp(url)
+                                capturedFileName = url.lastPathComponent
+                            } else if capturedURL == nil {
+                                capturedURL = url
+                            }
                         }
-                        if let data {
-                            let name = self.guessFileName(for: typeID, data: data)
+                        if let data, capturedFile == nil {
+                            let name = provider.suggestedName ?? self.guessFileName(for: typeID, data: data)
                             capturedFile = self.writeDataToTemp(data, name: name)
                             capturedFileName = name
                         }
@@ -91,11 +150,17 @@ final class ShareViewController: UIViewController {
             } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
                 group.enter()
                 provider.loadItem(forTypeIdentifier: UTType.url.identifier, options: nil) { item, _ in
-                    if capturedURL == nil, let url = item as? URL {
-                        capturedURL = url
-                    } else if capturedURL == nil, let data = item as? Data,
-                              let str = String(data: data, encoding: .utf8) {
-                        capturedURL = URL(string: str)
+                    if capturedURL == nil {
+                        if let url = item as? URL {
+                            capturedURL = url
+                        } else if let data = item as? Data,
+                                  let str = String(data: data, encoding: .utf8) {
+                            capturedURL = URL(string: str)
+                        } else if let array = item as? [Any],
+                                  let urlString = array.first as? String,
+                                  let url = URL(string: urlString) {
+                            capturedURL = url
+                        }
                     }
                     group.leave()
                 }
@@ -142,9 +207,10 @@ final class ShareViewController: UIViewController {
 
     /// Copy a source file URL into our sandbox temp dir so it survives the
     /// share sheet's lifetime and can be uploaded as a CKAsset.
-    private func copyToTemp(_ src: URL) -> URL? {
+    private func copyToTemp(_ src: URL, preferredName: String? = nil) -> URL? {
+        let base = preferredName ?? src.lastPathComponent
         let dst = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString + "-" + src.lastPathComponent)
+            .appendingPathComponent(UUID().uuidString + "-" + base)
         do {
             try FileManager.default.copyItem(at: src, to: dst)
             return dst

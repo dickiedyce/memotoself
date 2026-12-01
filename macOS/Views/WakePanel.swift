@@ -2,13 +2,15 @@ import SwiftUI
 
 /// Floating panel shown at the wake moment.
 struct WakePanel: View {
-    let items: [CaptureItem]
+    @ObservedObject var model: WakePanelModel
     let onDone: @Sendable (CaptureItem) -> Void
     let onOpen: @Sendable (CaptureItem) -> Void
+    let onReveal: @Sendable (CaptureItem) -> Void
     let onDismiss: @Sendable () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let items = model.items
+        return VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Image(systemName: "sun.max.fill")
                     .foregroundStyle(.yellow)
@@ -44,13 +46,24 @@ struct WakePanel: View {
                             .buttonStyle(.link)
                         }
                         if item.attachmentFileName != nil {
-                            Button {
-                                onOpen(item)
-                            } label: {
-                                Label(item.attachmentFileName ?? "Attachment", systemImage: "paperclip")
-                                    .lineLimit(1)
+                            HStack(spacing: 8) {
+                                Button {
+                                    onOpen(item)
+                                } label: {
+                                    Label(item.attachmentFileName ?? "Attachment", systemImage: "paperclip")
+                                        .lineLimit(1)
+                                }
+                                .buttonStyle(.link)
+                                if item.attachmentURL != nil {
+                                    Button {
+                                        onReveal(item)
+                                    } label: {
+                                        Image(systemName: "magnifyingglass")
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .help("Reveal attachment in Finder")
+                                }
                             }
-                            .buttonStyle(.link)
                         }
                     }
                     Spacer()

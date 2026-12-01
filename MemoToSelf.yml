@@ -23,8 +23,6 @@ settings:
 targetTemplates:
   AppCommon:
     type: application
-    info:
-      path: Info/PLACEHOLDER-Info.plist
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).memotoself.${PRODUCT_NAME:rfc1034identifier}
@@ -50,8 +48,6 @@ targets:
   MemoToSelf-iOS:
     templates: [AppCommon]
     platform: iOS
-    info:
-      path: Info/MemoToSelf-iOS-Info.plist
     sources:
       - path: Shared
       - path: iOS
@@ -61,6 +57,9 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).memotoself.ios
+        INFOPLIST_FILE: Info/MemoToSelf-iOS-Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        DONT_GENERATE_INFOPLIST_FILE: YES
 
   MemoToSelf-ShareExtension:
     type: app-extension

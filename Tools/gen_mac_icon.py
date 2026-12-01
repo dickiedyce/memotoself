@@ -10,7 +10,7 @@ os.makedirs(ICONSET, exist_ok=True)
 
 # macOS iconset sizes
 sizes = [16, 32, 64, 128, 256, 512, 1024]
-base = Image.open(MASTER).convert("RGB")
+base = Image.open(MASTER).convert("RGBA")  # keep alpha (rounded corners are transparent)
 for s in sizes:
     for scale in (1, 2):
         px = s * scale

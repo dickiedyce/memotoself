@@ -92,6 +92,12 @@ public final class CloudKitStore: @unchecked Sendable {
     private let privateQueue = DispatchQueue(label: "memotoself.cloudkit")
     private var cache: [CaptureItem] = []
     private var zoneCreated = false
+    /// Monotonic counter of local cache mutations (save/delete/markDone).
+    /// `fetchItems()` captures it before its network round-trip and only
+    /// applies the fetched snapshot if no local mutation happened in the
+    /// meantime — so a slow/stale fetch can never clobber a fresher write
+    /// (which was emptying the list when delete and fetch raced).
+    private var mutationVersion: UInt64 = 0
 
     /// Exposed for subscription registration at app launch.
     /// (Nil when CloudKit is not available on this build.)
@@ -263,6 +269,10 @@ public final class CloudKitStore: @unchecked Sendable {
         try await ensureZone()
         let zoneID = CaptureItemRecord.zone.zoneID
 
+        // Capture the mutation version before the network round-trip so we can
+        // discard this fetch's result if a local write lands first.
+        let versionBeforeFetch: UInt64 = privateQueue.sync { mutationVersion }
+
         let fetched: [CaptureItem] = try await withCheckedThrowingContinuation { continuation in
             var all: [CaptureItem] = []
             var resumed = false
@@ -303,8 +313,9 @@ public final class CloudKitStore: @unchecked Sendable {
         }
 
         let snapshot = fetched.sorted { $0.createdAt < $1.createdAt }
-        await updateCache { _ in snapshot }
-        return snapshot
+        // Apply only if no local write happened during the fetch; otherwise
+        // return the fresher local cache and don't clobber it.
+        return applyFetchedSnapshot(snapshot, sinceVersion: versionBeforeFetch)
     }
 
     /// Items currently known to this device (in-memory cache).
@@ -329,12 +340,68 @@ public final class CloudKitStore: @unchecked Sendable {
 
     // MARK: - Cache
 
+    /// Test-only: inject items into the in-memory cache and broadcast, so UI
+    /// previews can render without a CloudKit round-trip.
+    public func testSeed(_ items: [CaptureItem]) {
+        Task {
+            await updateCache { cache in
+                cache = items
+            }
+        }
+    }
+
+    /// Test-only: exercise the fetch-vs-write race that used to clear the list.
+    /// Simulates: a fetch starts (captures version) -> a delete lands (bumps
+    /// version) -> the fetch completes with a stale snapshot. Asserts the stale
+    /// snapshot is discarded and the list keeps the fresher (deleted) state.
+    /// Returns a human-readable verdict.
+    public func testFetchDeleteRace() async -> String {
+        let seed = (0..<3).map { CaptureItem(id: "race-\($0)", text: "Race item #\($0)", delivery: .immediate) }
+        await updateCache { $0 = seed }
+
+        // A fetch "starts" and captures the version.
+        let versionBeforeFetch: UInt64 = privateQueue.sync { mutationVersion }
+
+        // A delete lands locally (like the History trash button -> store.delete).
+        await updateCache { $0.removeAll { $0.id == "race-1" } }
+
+        // The fetch completes with a STALE snapshot (still has all 3).
+        let staleSnapshot = seed
+        let after = applyFetchedSnapshot(staleSnapshot, sinceVersion: versionBeforeFetch)
+
+        let kept = after.count == 2 && !after.contains { $0.id == "race-1" }
+        return kept
+            ? "PASS - stale fetch discarded; list kept the delete (rows=\(after.count))"
+            : "FAIL - stale fetch clobbered the delete (rows=\(after.count), has race-1: \(after.contains { $0.id == "race-1" }))"
+    }
+
+    /// Mutate the cache on the private queue, bump the mutation version, and
+    /// broadcast the new snapshot. Used by every local write (save/delete/
+    /// markDone). Because it bumps `mutationVersion`, a fetch that started
+    /// earlier will discard its (now stale) result when it completes.
     private func updateCache(_ mutate: @escaping @Sendable (inout [CaptureItem]) -> Void) async {
         let snapshot: [CaptureItem] = privateQueue.sync {
+            mutationVersion &+= 1
             mutate(&cache)
             return cache
         }
         NotificationCenter.default.post(name: Self.itemsChanged, object: snapshot)
+    }
+
+    /// Apply a fetched snapshot only if no local mutation has landed since
+    /// `sinceVersion`. Returns the snapshot that is actually in the cache
+    /// afterwards (either the fetched one, or the fresher local one).
+    private func applyFetchedSnapshot(_ fetched: [CaptureItem], sinceVersion: UInt64) -> [CaptureItem] {
+        let applied: [CaptureItem] = privateQueue.sync {
+            if mutationVersion == sinceVersion {
+                // No local write happened during the fetch — safe to apply.
+                cache = fetched
+            }
+            // Otherwise keep the fresher local cache (the fetch is stale).
+            return cache
+        }
+        NotificationCenter.default.post(name: Self.itemsChanged, object: applied)
+        return applied
     }
 }
 // MARK: - Self test hook
@@ -367,6 +434,49 @@ extension CloudKitStore {
                 Foundation.exit(found ? 0 : 4)
             } catch {
                 print("[selftest] FAIL fetch:", error.localizedDescription)
+                Foundation.exit(5)
+            }
+        }
+    }
+
+    /// Called from main() when launched with -memotoself-purge.
+    /// Deletes every record in the MemoToSelf zone from the private database,
+    /// then clears the local attachment cache. Used to recover from a run of
+    /// corrupt captures.
+    public static func runPurgeIfRequested() {
+        guard CommandLine.arguments.contains("-memotoself-purge") else { return }
+        print("[purge] starting")
+        Task {
+            let state = await shared.accountState()
+            print("[purge] account:", state.explanation)
+            guard state.isReady else {
+                print("[purge] FAIL: account not ready")
+                Foundation.exit(2)
+            }
+            do {
+                let items = try await shared.fetchItems()
+                print("[purge] found \(items.count) record(s) to delete")
+                for item in items {
+                    do {
+                        try await shared.delete(id: item.id)
+                        print("[purge] deleted \(item.id)")
+                    } catch {
+                        print("[purge] FAIL delete \(item.id):", error.localizedDescription)
+                    }
+                }
+                // Clear the local attachment cache so nothing stale lingers.
+                if let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+                    .appendingPathComponent("MemoToSelf/Attachments", isDirectory: true),
+                   let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+                    for f in files where f.lastPathComponent != ".DS_Store" {
+                        try? FileManager.default.removeItem(at: f)
+                    }
+                    print("[purge] cleared local attachment cache")
+                }
+                print("[purge] done")
+                Foundation.exit(0)
+            } catch {
+                print("[purge] FAIL fetch:", error.localizedDescription)
                 Foundation.exit(5)
             }
         }

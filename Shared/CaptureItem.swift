@@ -61,4 +61,11 @@ public struct CaptureItem: Identifiable, Hashable, Sendable, Codable {
             }
             .sorted { $0.createdAt < $1.createdAt }
     }
+
+    /// Completed items for the History tab, newest first.
+    public static func completed(_ items: [CaptureItem]) -> [CaptureItem] {
+        items
+            .filter { $0.done }
+            .sorted { $0.createdAt > $1.createdAt }
+    }
 }

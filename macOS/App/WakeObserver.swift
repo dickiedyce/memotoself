@@ -4,10 +4,14 @@ import Combine
 /// The heart of the "wake moment": watches for system wake and screen
 /// unlock, then presents the pending items in a floating panel — before
 /// any other app gets a chance to grab attention.
+///
+/// Main-actor confined: it owns the panel (also main-actor) and reacts to UI
+/// events, so all state mutation happens on the main actor.
+@MainActor
 final class WakeObserver: @unchecked Sendable {
     private let center = NSWorkspace.shared.notificationCenter
     private var cancellables = Set<AnyCancellable>()
-    private let panel = WakePanelController()
+    let panel = WakePanelController()
 
     func start() {
         center.addObserver(
@@ -23,28 +27,34 @@ final class WakeObserver: @unchecked Sendable {
             object: nil
         )
 
-        // Refresh sync whenever new items land from CloudKit.
+        // Refresh sync whenever new items land from CloudKit. The sink already
+        // delivers on the main run loop, but the callback is nonisolated, so
+        // hop onto the main actor before touching `self`.
         NotificationCenter.default.publisher(for: CloudKitStore.itemsChanged)
             .receive(on: RunLoop.main)
             .sink { [weak self] note in
-                self?.refresh(note.object as? [CaptureItem])
+                let snapshot = note.object as? [CaptureItem]
+                Task { @MainActor in
+                    self?.refresh(snapshot)
+                }
             }
             .store(in: &cancellables)
     }
 
-    @objc private func onWake() {
-        Task { await trigger() }
+    @objc private nonisolated func onWake() {
+        Task { @MainActor in await self.trigger() }
     }
 
-    @objc private func onUnlock() {
-        Task { await trigger() }
+    @objc private nonisolated func onUnlock() {
+        Task { @MainActor in await self.trigger() }
     }
 
     private func trigger() async {
-        let items = (try? await CloudKitStore.shared.fetchItems()) ?? CloudKitStore.shared.items
-        await MainActor.run {
-            self.refresh(items)
-        }
+        // Show what we already know immediately so the panel appears with no
+        // network wait; the CloudKit fetch below is a background refresh.
+        refresh(CloudKitStore.shared.items)
+        let fresh = (try? await CloudKitStore.shared.fetchItems()) ?? CloudKitStore.shared.items
+        refresh(fresh)
     }
 
     private func refresh(_ items: [CaptureItem]?) {
