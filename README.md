@@ -48,9 +48,10 @@ open-source alternative that:
 2. `./Scripts/gen-project.sh` — generates `MemoToSelf.xcodeproj` via [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 3. Open the project, select a target, set your team under *Signing & Capabilities*,
    and enable **iCloud → CloudKit** on all three app targets (the CloudKit container
-   `iCloud.com.tinyarmies.memotoself` must exist in your account — creating the
-   capability once per target does this automatically).
-4. Run `MemoToSelf` on your Mac. It lives in the menu bar (📝).
+   `iCloud.<your-bundle-id-prefix>.memotoself` must exist in your account — creating the
+   capability once per target does this automatically; the prefix comes from
+   `BUNDLE_ID_PREFIX` in `Config/Team.xcconfig`).
+4. Run `MemoToSelf` on your Mac. It lives in the menu bar (🧠).
 
 > Optional: `Scripts/make-dmg.sh` packages the macOS app into a DMG for distribution.
 
@@ -70,8 +71,8 @@ MemoToSelf.yml     XcodeGen project definition
 
 - [x] Capture text/links/files, CloudKit sync, Mac wake panel
 - [x] Share sheet (iOS), Watch dictation
+- [x] History view (Mac menu bar + iPhone), with search and delete
 - [ ] Scheduling (wake-only, timed, "tomorrow")
-- [ ] History view on Mac
 - [ ] Open links automatically on wake (opt-in)
 - [ ] Sparkle-free auto-update via GitHub releases
 
