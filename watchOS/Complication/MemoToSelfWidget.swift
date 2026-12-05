@@ -38,35 +38,64 @@ struct MemoToSelfWidgetView: View {
     @Environment(\.widgetFamily) private var family
     let entry: MemoToSelfEntry
 
+    /// Brain glyph + count number overlaid dead-center on top of it.
+    /// Fixed square frame + `.overlay` centering (not ZStack+offset) so the
+    /// number can't drift left/right of the glyph regardless of the SF Symbol's
+    /// intrinsic aspect ratio. `.widgetAccentable()` on the text is what makes
+    /// it pick up the watch face's tint color instead of being forced
+    /// monochrome-white on real faces (previews render full color regardless).
+    private func brainBadge(iconSize: CGFloat, countSize: CGFloat) -> some View {
+        Image(systemName: "brain.head.profile")
+            .font(.system(size: iconSize))
+            .frame(width: iconSize, height: iconSize)
+            .overlay {
+                Text("\(entry.pendingCount)")
+                    .font(.system(size: countSize, weight: .bold))
+                    .foregroundColor(.red)
+                    .widgetAccentable()
+            }
+    }
+
     var body: some View {
         switch family {
         case .accessoryCorner:
-            Text("\(entry.pendingCount)")
+            brainBadge(iconSize: 22, countSize: 11)
                 .widgetLabel(entry.pendingCount == 0 ? "Clear" : "Waiting")
         case .accessoryRectangular:
-            VStack(alignment: .leading, spacing: 2) {
-                Label("\(entry.pendingCount) for Mac", systemImage: "note.text")
-                    .font(.headline)
-                if let text = entry.latestText {
-                    Text(text).lineLimit(2).font(.caption2)
+            HStack(spacing: 3) {
+                Image(systemName: "brain.head.profile")
+                    .font(.system(size: 18))
+                    .frame(width: 18, height: 18)
+                    .overlay(alignment: .topTrailing) {
+                        Text("\(entry.pendingCount)")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundColor(.red)
+                            .widgetAccentable()
+                            .offset(x: 4, y: -4)
+                    }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("for Mac").font(.caption2).bold()
+                    if let text = entry.latestText {
+                        Text(text).lineLimit(2).font(.caption2)
+                    }
                 }
             }
         case .accessoryCircular:
-            Gauge(value: 0) {
-                Text("\(entry.pendingCount)")
-            }
-            .gaugeStyle(.accessoryCircularCapacity)
+            brainBadge(iconSize: 24, countSize: 13)
         default:
-            Text("\(entry.pendingCount)")
+            brainBadge(iconSize: 22, countSize: 11)
         }
     }
 }
 
 struct MemoToSelfWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "MemoToSelf", provider: MemoToSelfProvider()) { entry in
+        StaticConfiguration(kind: MemoToSelfWidgetKind.value, provider: MemoToSelfProvider()) { entry in
             MemoToSelfWidgetView(entry: entry)
                 .containerBackground(.clear, for: .widget)
+                // Tap the complication -> jump straight into the capture app
+                // focused on the text field for immediate dictation.
+                .widgetURL(URL(string: "memotoself://capture"))
         }
         .configurationDisplayName("memotoself")
         .description("Reminders waiting for your Mac.")

@@ -92,6 +92,7 @@ targets:
         INFOPLIST_FILE: Info/MemoToSelf-watchOS-Info.plist
         GENERATE_INFOPLIST_FILE: NO
         DONT_GENERATE_INFOPLIST_FILE: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 
   MemoToSelf-Widget:
     type: app-extension

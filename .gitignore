@@ -9,6 +9,9 @@ xcuserdata/
 # Local secrets
 Config/Team.xcconfig
 
+# Local dev config
+.devjournal.toml
+
 # macOS
 .DS_Store
 

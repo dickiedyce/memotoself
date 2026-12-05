@@ -24,5 +24,16 @@
 	<string>$(BUNDLE_ID_PREFIX).memotoself.ios</string>
 	<key>MinimumOSVersion</key>
 	<string>10.0</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>memotoself</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>
