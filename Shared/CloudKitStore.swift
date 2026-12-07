@@ -317,9 +317,11 @@ public final class CloudKitStore: @unchecked Sendable {
             op.recordZoneChangeTokensUpdatedBlock = { _, token, _ in
                 if let token { fetchState.newToken = token }
             }
-            op.recordZoneFetchCompletionBlock = { _, token, _, _, error in
-                if let token { fetchState.newToken = token }
-                if let error {
+            op.recordZoneFetchResultBlock = { _, result in
+                switch result {
+                case .success(let change):
+                    fetchState.newToken = change.serverChangeToken
+                case .failure(let error):
                     // Zone gone server-side (purge / wipe): drop the stale token so
                     // the next fetch rebuilds from scratch instead of failing forever.
                     if Self.isZoneDeletedOrPurged(error) {
@@ -330,11 +332,14 @@ public final class CloudKitStore: @unchecked Sendable {
                     }
                 }
             }
-            op.fetchRecordZoneChangesCompletionBlock = { error in
-                if let error {
+            op.fetchRecordZoneChangesResultBlock = { result in
+                switch result {
+                case .success:
+                    if !fetchState.zoneReset {
+                        finishOnce(.success(all))
+                    }
+                case .failure(let error):
                     finishOnce(.failure(error))
-                } else if !fetchState.zoneReset {
-                    finishOnce(.success(all))
                 }
             }
             database.add(op)
@@ -516,7 +521,7 @@ extension CloudKitStore {
         guard CommandLine.arguments.contains("-memotoself-selftest") else { return }
         print("[selftest] starting")
         Task {
-            let container = CKContainer(identifier: containerIdentifier)
+            _ = CKContainer(identifier: containerIdentifier)
             let state = await shared.accountState()
             print("[selftest] account:", state.explanation)
             guard state.isReady else {

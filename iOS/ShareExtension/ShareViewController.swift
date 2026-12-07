@@ -40,10 +40,12 @@ final class ShareViewController: UIViewController {
         }
 
         // Collect a file attachment (PDF, file), a URL, and/or plain text.
-        var capturedFile: URL?
-        var capturedFileName: String?
-        var capturedURL: URL?
-        var capturedText: String?
+        // The NSItemProvider completion handlers below run on arbitrary
+        // background queues, so the shared results live in a lock-protected box
+        // (Sendable) instead of captured `var`s — that removes the Swift 6
+        // sendability warnings and closes the real data race where concurrent
+        // callbacks mutate shared state.
+        let captured = CaptureResults()
         let group = DispatchGroup()
 
         for provider in providers {
@@ -69,15 +71,13 @@ final class ShareViewController: UIViewController {
                 // 1) A real file URL — the source keeps its filename.
                 group.enter()
                 provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
-                    if capturedFile == nil {
+                    captured.withFileIfUnset { set in
                         if let src = item as? URL {
-                            capturedFile = self.copyToTemp(src)
-                            capturedFileName = src.lastPathComponent
+                            set(self.copyToTemp(src), src.lastPathComponent)
                         } else if let data = item as? Data,
                                   let str = String(data: data, encoding: .utf8),
                                   let src = URL(string: str) {
-                            capturedFile = self.copyToTemp(src)
-                            capturedFileName = src.lastPathComponent
+                            set(self.copyToTemp(src), src.lastPathComponent)
                         } else if let array = item as? [Any],
                                   let urlString = array.first as? String,
                                   let src = URL(string: urlString),
@@ -85,8 +85,7 @@ final class ShareViewController: UIViewController {
                             // Some share sources hand back [url, title, metadata]
                             // instead of a bare URL. Only treat as a file if the
                             // URL is a real file path, not a web URL.
-                            capturedFile = self.copyToTemp(src)
-                            capturedFileName = src.lastPathComponent
+                            set(self.copyToTemp(src), src.lastPathComponent)
                         }
                     }
                     group.leave()
@@ -97,12 +96,12 @@ final class ShareViewController: UIViewController {
                 group.enter()
                 let suggested = provider.suggestedName
                 provider.loadFileRepresentation(forTypeIdentifier: fileType.identifier) { src, _ in
-                    if capturedFile == nil {
+                    captured.withFileIfUnset { set in
                         if let src {
                             // loadFileRepresentation gives a temp file; copy it
                             // to our sandbox, preserving the real name if we can.
-                            capturedFile = self.copyToTemp(src, preferredName: suggested ?? src.lastPathComponent)
-                            capturedFileName = suggested ?? src.lastPathComponent
+                            set(self.copyToTemp(src, preferredName: suggested ?? src.lastPathComponent),
+                                suggested ?? src.lastPathComponent)
                         }
                     }
                     group.leave()
@@ -114,17 +113,19 @@ final class ShareViewController: UIViewController {
                 group.enter()
                 let typeID = provider.hasItemConformingToTypeIdentifier(UTType.pdf.identifier)
                     ? UTType.pdf.identifier : UTType.data.identifier
+                // Hoist out of the @Sendable completion closure: NSItemProvider
+                // is non-Sendable and must not be captured there.
+                let suggestedName = provider.suggestedName
                 provider.loadItem(forTypeIdentifier: typeID, options: nil) { item, _ in
-                    if capturedFile == nil {
+                    captured.withFileIfUnset { setFile in
                         var data: Data?
                         if let d = item as? Data { data = d }
                         else if let s = item as? NSData { data = s as Data }
                         else if let url = item as? URL { // sometimes a file URL
                             if url.isFileURL {
-                                capturedFile = self.copyToTemp(url)
-                                capturedFileName = url.lastPathComponent
-                            } else if capturedURL == nil {
-                                capturedURL = url
+                                setFile(self.copyToTemp(url), url.lastPathComponent)
+                            } else {
+                                captured.setURLIfUnset(url)
                             }
                         } else if let array = item as? [Any],
                                   let urlString = array.first as? String,
@@ -133,16 +134,14 @@ final class ShareViewController: UIViewController {
                             // not as file data — or the plist serialization
                             // gets saved as a bogus .bin attachment.
                             if url.isFileURL {
-                                capturedFile = self.copyToTemp(url)
-                                capturedFileName = url.lastPathComponent
-                            } else if capturedURL == nil {
-                                capturedURL = url
+                                setFile(self.copyToTemp(url), url.lastPathComponent)
+                            } else {
+                                captured.setURLIfUnset(url)
                             }
                         }
-                        if let data, capturedFile == nil {
-                            let name = provider.suggestedName ?? self.guessFileName(for: typeID, data: data)
-                            capturedFile = self.writeDataToTemp(data, name: name)
-                            capturedFileName = name
+                        if let data, !captured.hasFile {
+                            let name = suggestedName ?? self.guessFileName(for: typeID, data: data)
+                            setFile(self.writeDataToTemp(data, name: name), name)
                         }
                     }
                     group.leave()
@@ -150,25 +149,24 @@ final class ShareViewController: UIViewController {
             } else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
                 group.enter()
                 provider.loadItem(forTypeIdentifier: UTType.url.identifier, options: nil) { item, _ in
-                    if capturedURL == nil {
-                        if let url = item as? URL {
-                            capturedURL = url
-                        } else if let data = item as? Data,
-                                  let str = String(data: data, encoding: .utf8) {
-                            capturedURL = URL(string: str)
-                        } else if let array = item as? [Any],
-                                  let urlString = array.first as? String,
-                                  let url = URL(string: urlString) {
-                            capturedURL = url
-                        }
+                    if let url = item as? URL {
+                        captured.setURLIfUnset(url)
+                    } else if let data = item as? Data,
+                              let str = String(data: data, encoding: .utf8),
+                              let url = URL(string: str) {
+                        captured.setURLIfUnset(url)
+                    } else if let array = item as? [Any],
+                              let urlString = array.first as? String,
+                              let url = URL(string: urlString) {
+                        captured.setURLIfUnset(url)
                     }
                     group.leave()
                 }
             } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
                 group.enter()
                 provider.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) { item, _ in
-                    if capturedText == nil, let text = item as? String {
-                        capturedText = text
+                    if let text = item as? String {
+                        captured.setTextIfUnset(text)
                     }
                     group.leave()
                 }
@@ -177,9 +175,9 @@ final class ShareViewController: UIViewController {
 
         group.notify(queue: .main) { [weak self] in
             guard let self else { return }
-            let text = capturedText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let url = capturedURL
-            let file = capturedFile
+            let (file, fileName) = captured.fileResult
+            let url = captured.url
+            let text = captured.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if text.isEmpty && url == nil && file == nil {
                 self.finish(with: "Nothing to share.")
                 return
@@ -187,7 +185,7 @@ final class ShareViewController: UIViewController {
             let display: String
             if !text.isEmpty {
                 display = text
-            } else if let fileName = capturedFileName {
+            } else if let fileName {
                 display = fileName
             } else {
                 display = url?.host() ?? url?.absoluteString ?? "Shared item"
@@ -196,7 +194,7 @@ final class ShareViewController: UIViewController {
                 text: display,
                 url: url,
                 delivery: .wakeOnly,
-                attachmentFileName: capturedFileName,
+                attachmentFileName: fileName,
                 attachmentURL: file
             )
             self.save(item)
@@ -204,10 +202,12 @@ final class ShareViewController: UIViewController {
     }
 
     // MARK: - File helpers
+    // `nonisolated` because these run inside NSItemProvider completion handlers
+    // on background queues and touch no UI state — only FileManager / Data.
 
     /// Copy a source file URL into our sandbox temp dir so it survives the
     /// share sheet's lifetime and can be uploaded as a CKAsset.
-    private func copyToTemp(_ src: URL, preferredName: String? = nil) -> URL? {
+    nonisolated private func copyToTemp(_ src: URL, preferredName: String? = nil) -> URL? {
         let base = preferredName ?? src.lastPathComponent
         let dst = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString + "-" + base)
@@ -219,7 +219,7 @@ final class ShareViewController: UIViewController {
         }
     }
 
-    private func writeDataToTemp(_ data: Data, name: String) -> URL? {
+    nonisolated private func writeDataToTemp(_ data: Data, name: String) -> URL? {
         let dst = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "-" + name)
         do {
             try data.write(to: dst)
@@ -229,7 +229,7 @@ final class ShareViewController: UIViewController {
         }
     }
 
-    private func guessFileName(for typeID: String, data: Data) -> String {
+    nonisolated private func guessFileName(for typeID: String, data: Data) -> String {
         if typeID == UTType.pdf.identifier || (data.starts(with: [0x25, 0x50, 0x44, 0x46])) {
             return "document.pdf"
         }
@@ -261,5 +261,66 @@ final class ShareViewController: UIViewController {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             self.extensionContext?.completeRequest(returningItems: [], completionHandler: nil)
         }
+    }
+}
+
+/// Thread-safe accumulator for the values extracted from the share sheet's
+/// NSItemProvider completion handlers. Those handlers run on arbitrary
+/// background queues and can fire concurrently, so all shared mutation goes
+/// through a lock — this keeps the code Swift 6–clean and race-free.
+private final class CaptureResults: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _file: URL?
+    private var _fileName: String?
+    private var _url: URL?
+    private var _text: String?
+
+    /// True once a file attachment has been captured.
+    var hasFile: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return _file != nil
+    }
+
+    /// The captured file and its name, if any.
+    var fileResult: (URL?, String?) {
+        lock.lock(); defer { lock.unlock() }
+        return (_file, _fileName)
+    }
+
+    var url: URL? {
+        lock.lock(); defer { lock.unlock() }
+        return _url
+    }
+
+    var text: String? {
+        lock.lock(); defer { lock.unlock() }
+        return _text
+    }
+
+    /// Run `body` with a setter that stores the first file result and ignores
+    /// later ones (first writer wins, matching the old `if capturedFile == nil`
+    /// behaviour). The check-and-set is atomic under the lock.
+    func withFileIfUnset(_ body: (_ set: (URL?, String?) -> Void) -> Void) {
+        let set: (URL?, String?) -> Void = { file, name in
+            self.lock.lock()
+            if self._file == nil {
+                self._file = file
+                self._fileName = name
+            }
+            self.lock.unlock()
+        }
+        body(set)
+    }
+
+    func setURLIfUnset(_ url: URL?) {
+        lock.lock()
+        if _url == nil { _url = url }
+        lock.unlock()
+    }
+
+    func setTextIfUnset(_ text: String?) {
+        lock.lock()
+        if _text == nil { _text = text }
+        lock.unlock()
     }
 }
