@@ -1,71 +1,105 @@
 import SwiftUI
-import ServiceManagement
+import HouseStyle
 
-/// Preferences pane for the macOS app.
+/// Settings window for the macOS app, built on the house-style design system
+/// (icon-over-label toolbar navigation, uniform-width `SettingsCard`s).
+/// See the HouseStyle repo's STYLE.md for the spec.
 struct SettingsView: View {
     @ObservedObject private var loginItem = LoginItem.shared
     @AppStorage("defaultDelivery") private var defaultDelivery: String = CaptureItem.Delivery.wakeOnly.rawValue
     @AppStorage("showWakePanel") private var showWakePanel: Bool = true
     @State private var account: CloudKitStore.AccountState?
 
+    private enum Pane: SettingsPane {
+        case general, reminders, iCloud, about
+
+        var id: Pane { self }
+
+        var title: String {
+            switch self {
+            case .general: return "General"
+            case .reminders: return "Reminders"
+            case .iCloud: return "iCloud"
+            case .about: return "About"
+            }
+        }
+
+        var symbolName: String {
+            switch self {
+            case .general: return "gearshape"
+            case .reminders: return "bell.badge"
+            case .iCloud: return "icloud"
+            case .about: return "info.circle"
+            }
+        }
+    }
+
     var body: some View {
-        Form {
-            Section {
-                Toggle(isOn: Binding(
-                    get: { loginItem.isEnabled },
-                    set: { _ in loginItem.toggle() }
-                )) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Launch at login")
-                        Text(loginItem.statusDescription)
-                            .font(.caption)
+        SettingsContainer(initialPane: Pane.general) { pane in
+            switch pane {
+            case .general:
+                SettingsCard(
+                    title: "Launch at Login",
+                    subtitle: "Start memotoself automatically when you log in."
+                ) {
+                    ToggleField(
+                        "Launch at login",
+                        caption: loginItem.statusDescription,
+                        isOn: Binding(
+                            get: { loginItem.isEnabled },
+                            set: { _ in loginItem.toggle() }
+                        )
+                    )
+                }
+
+            case .reminders:
+                SettingsCard(
+                    title: "Reminders",
+                    subtitle: "How and when memotoself gets your attention."
+                ) {
+                    ToggleField(
+                        "Show reminder panel when my Mac wakes",
+                        isOn: $showWakePanel
+                    )
+                    SettingsRow("New reminders show") {
+                        Picker("", selection: $defaultDelivery) {
+                            Text("When my Mac wakes").tag(CaptureItem.Delivery.wakeOnly.rawValue)
+                            Text("Right away").tag(CaptureItem.Delivery.immediate.rawValue)
+                        }
+                        .labelsHidden()
+                    }
+                    SettingsText(
+                        "Wake panel",
+                        caption: "The wake panel appears front-and-center the moment you lift your Mac's lid — before tabs, mail, or Slack pull you off track."
+                    )
+                }
+
+            case .iCloud:
+                SettingsCard(
+                    title: "iCloud",
+                    subtitle: "memotoself stores everything in your personal iCloud — no third-party servers, no separate account."
+                ) {
+                    if let account {
+                        SettingsRow("Status") {
+                            Label(account.explanation, systemImage: account.isReady ? "checkmark.icloud" : "exclamationmark.icloud")
+                                .foregroundStyle(account.isReady ? Color.secondary : Color.orange)
+                                .font(HouseStyle.captionFont)
+                        }
+                    } else {
+                        SettingsText("Status", caption: "Checking iCloud…")
+                    }
+                }
+
+            case .about:
+                SettingsCard(title: "About", subtitle: "memotoself") {
+                    SettingsRow("Version") {
+                        Text(appVersion)
+                            .font(HouseStyle.captionFont)
                             .foregroundStyle(.secondary)
                     }
                 }
-            } header: {
-                Text("General")
-            }
-
-            Section {
-                Toggle("Show reminder panel when my Mac wakes", isOn: $showWakePanel)
-                Picker("New reminders show", selection: $defaultDelivery) {
-                    Text("When my Mac wakes").tag(CaptureItem.Delivery.wakeOnly.rawValue)
-                    Text("Right away").tag(CaptureItem.Delivery.immediate.rawValue)
-                }
-            } header: {
-                Text("Reminders")
-            } footer: {
-                Text("The wake panel appears front-and-center the moment you lift your Mac's lid — before tabs, mail, or Slack pull you off track.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section {
-                if let account {
-                    Label(account.explanation, systemImage: account.isReady ? "checkmark.icloud" : "exclamationmark.icloud")
-                        .foregroundStyle(account.isReady ? Color.secondary : Color.orange)
-                        .font(.caption)
-                }
-            } header: {
-                Text("iCloud")
-            } footer: {
-                Text("memotoself stores everything in your personal iCloud — no third-party servers, no separate account.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section {
-                HStack {
-                    Text("Version")
-                    Spacer()
-                    Text(appVersion).foregroundStyle(.secondary)
-                }
-            } header: {
-                Text("About")
             }
         }
-        .formStyle(.grouped)
-        .frame(width: 460, height: 420)
         .task {
             account = await CloudKitStore.shared.accountState()
         }

@@ -11,7 +11,7 @@ struct MemoToSelfMacApp: App {
         }
         .menuBarExtraStyle(.window)
 
-        // Preferences pane (Cmd-,).
+        // Settings window (Cmd-,). House-style surface per STYLE.md.
         Settings {
             SettingsView()
         }
