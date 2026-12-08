@@ -12,7 +12,7 @@ packages:
   # House-style design system shared across the app family.
   HouseStyle:
     url: https://github.com/dickiedyce/HouseStyle
-    from: 0.1.0
+    from: 0.2.2
 
 configFiles:
   Debug: Config/Common.xcconfig
