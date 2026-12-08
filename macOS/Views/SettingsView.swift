@@ -40,7 +40,7 @@ struct SettingsView: View {
             case .general:
                 SettingsCard(
                     title: "Launch at Login",
-                    subtitle: "Start memotoself automatically when you log in."
+                    subtitle: "Start MemoToSelf automatically when you log in."
                 ) {
                     ToggleField(
                         "Launch at login",
@@ -55,7 +55,7 @@ struct SettingsView: View {
             case .reminders:
                 SettingsCard(
                     title: "Reminders",
-                    subtitle: "How and when memotoself gets your attention."
+                    subtitle: "How and when MemoToSelf gets your attention."
                 ) {
                     ToggleField(
                         "Show reminder panel when my Mac wakes",
@@ -77,7 +77,7 @@ struct SettingsView: View {
             case .iCloud:
                 SettingsCard(
                     title: "iCloud",
-                    subtitle: "memotoself stores everything in your personal iCloud — no third-party servers, no separate account."
+                    subtitle: "MemoToSelf stores everything in your personal iCloud — no third-party servers, no separate account."
                 ) {
                     if let account {
                         SettingsRow("Status") {
@@ -91,7 +91,7 @@ struct SettingsView: View {
                 }
 
             case .about:
-                SettingsCard(title: "About", subtitle: "memotoself") {
+                SettingsCard(title: "About", subtitle: "MemoToSelf") {
                     SettingsRow("Version") {
                         Text(appVersion)
                             .font(HouseStyle.captionFont)

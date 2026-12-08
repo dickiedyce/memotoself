@@ -35,7 +35,7 @@ final class WakeObserver: @unchecked Sendable {
             .sink { [weak self] note in
                 let snapshot = note.object as? [CaptureItem]
                 Task { @MainActor in
-                    self?.refresh(snapshot)
+                    self?.syncPanel(snapshot)
                 }
             }
             .store(in: &cancellables)
@@ -52,20 +52,40 @@ final class WakeObserver: @unchecked Sendable {
     private func trigger() async {
         // Show what we already know immediately so the panel appears with no
         // network wait; the CloudKit fetch below is a background refresh.
-        refresh(CloudKitStore.shared.items)
+        presentPanel(CloudKitStore.shared.items)
         let fresh = (try? await CloudKitStore.shared.fetchItems()) ?? CloudKitStore.shared.items
-        refresh(fresh)
+        presentPanel(fresh)
     }
 
-    private func refresh(_ items: [CaptureItem]?) {
+    /// Wake/unlock moment: this is the only place the panel is *opened*.
+    private func presentPanel(_ items: [CaptureItem]?) {
+        let pending = Self.pendingToShow(items)
+        if let pending {
+            panel.show(items: pending)
+        } else {
+            panel.close()
+        }
+    }
+
+    /// Background `itemsChanged` refresh (e.g. opening the menu fetches from
+    /// CloudKit): update an already-visible panel's rows, but never open it —
+    /// the wake panel is for the wake moment, and the menu already lists any
+    /// unread items.
+    private func syncPanel(_ items: [CaptureItem]?) {
+        guard let pending = Self.pendingToShow(items) else {
+            panel.close()
+            return
+        }
+        panel.update(items: pending)
+    }
+
+    /// The items to show right now, or `nil` if the panel should be closed
+    /// (no pending items, or the "show wake panel" preference is off).
+    private static func pendingToShow(_ items: [CaptureItem]?) -> [CaptureItem]? {
         let items = items ?? CloudKitStore.shared.items
         let pending = CaptureItem.pending(items)
         // Respect the "Show reminder panel when my Mac wakes" preference.
         let showPanel = UserDefaults.standard.object(forKey: "showWakePanel") as? Bool ?? true
-        if pending.isEmpty || !showPanel {
-            panel.close()
-        } else {
-            panel.show(items: pending)
-        }
+        return (pending.isEmpty || !showPanel) ? nil : pending
     }
 }

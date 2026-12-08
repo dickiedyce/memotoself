@@ -11,7 +11,9 @@ struct MemoToSelfMacApp: App {
         }
         .menuBarExtraStyle(.window)
 
-        // Settings window (Cmd-,). House-style surface per STYLE.md.
+        // Settings window. The menu-bar "Settings…" button opens it via
+        // SettingsWindowController (which sizes the window for our narrow
+        // panes); this scene keeps the standard Cmd-, / app-menu integration.
         Settings {
             SettingsView()
         }

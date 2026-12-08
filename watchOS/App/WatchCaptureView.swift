@@ -43,12 +43,12 @@ struct WatchCaptureView: View {
             }
             .padding(.vertical, 8)
         }
-        .navigationTitle("memotoself")
+        .navigationTitle("MemoToSelf")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Image(systemName: "brain.head.profile")
                     .foregroundStyle(.pink)
-                    .accessibilityLabel("memotoself")
+                    .accessibilityLabel("MemoToSelf")
             }
         }
     }

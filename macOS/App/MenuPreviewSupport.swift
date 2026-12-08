@@ -36,7 +36,7 @@ extension AppDelegate {
                 backing: .buffered,
                 defer: false
             )
-            window.title = "memotoself"
+            window.title = "MemoToSelf"
             window.contentView = NSHostingView(rootView: MenuBarView(startOnHistory: true))
             window.makeKeyAndOrderFront(nil)
             window.isReleasedWhenClosed = false

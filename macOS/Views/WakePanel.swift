@@ -72,7 +72,7 @@ struct WakePanel: View {
                 .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 10))
             }
 
-            Text("Captured on your iPhone / Watch · memotoself")
+            Text("Captured on your iPhone / Watch · MemoToSelf")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

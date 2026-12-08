@@ -2,7 +2,6 @@ import SwiftUI
 
 /// Menu-bar dropdown: quick capture, pending list, iCloud status.
 struct MenuBarView: View {
-    @Environment(\.openSettings) private var openSettingsAction
     @State private var items: [CaptureItem]
     @State private var draft = ""
     @State private var account: CloudKitStore.AccountState?
@@ -28,7 +27,7 @@ struct MenuBarView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("memotoself").font(.headline)
+                Text("MemoToSelf").font(.headline)
                 Spacer()
                 statusDot
             }
@@ -66,7 +65,10 @@ struct MenuBarView: View {
                 }
                 Spacer()
                 Button("Settings…") {
-                    openSettings()
+                    SettingsWindowController.shared.show()
+                }
+                Button("About MemoToSelf") {
+                    MemoToSelfAbout.show()
                 }
                 Button("Quit") { NSApp.terminate(nil) }
             }
@@ -245,14 +247,6 @@ struct MenuBarView: View {
         // itemsChanged, which updates `items` via onReceive. Do NOT also mutate
         // `items` here — two writers racing is what cleared the list before.
         Task { try? await CloudKitStore.shared.delete(id: item.id) }
-    }
-
-    private func openSettings() {
-        // Use SwiftUI's canonical openSettings action (macOS 14+). This is
-        // reliable in a menu-bar-only (accessory) app where the old
-        // sendAction(Selector("showSettingsWindow:")) trick can silently fail
-        // because there's no key window in the responder chain.
-        openSettingsAction()
     }
 
     private func open(_ item: CaptureItem) {

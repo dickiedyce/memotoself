@@ -28,6 +28,14 @@ final class WakePanelController: @unchecked Sendable {
         apply(items: items)
     }
 
+    /// Updates the rows of an **already-visible** panel without ever opening a
+    /// new one. Used for background `itemsChanged` refreshes (e.g. when the
+    /// menu is opened) so they can't pop the panel up outside a wake moment.
+    func update(items: [CaptureItem]) {
+        guard panel?.isVisible == true else { return }
+        apply(items: items)
+    }
+
     func close() {
         panel?.orderOut(nil)
     }

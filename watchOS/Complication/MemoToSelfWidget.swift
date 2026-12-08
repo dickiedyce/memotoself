@@ -97,7 +97,7 @@ struct MemoToSelfWidget: Widget {
                 // focused on the text field for immediate dictation.
                 .widgetURL(URL(string: "memotoself://capture"))
         }
-        .configurationDisplayName("memotoself")
+        .configurationDisplayName("MemoToSelf")
         .description("Reminders waiting for your Mac.")
         .supportedFamilies([.accessoryCorner, .accessoryRectangular, .accessoryCircular])
     }

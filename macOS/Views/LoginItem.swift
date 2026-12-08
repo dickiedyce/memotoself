@@ -45,9 +45,9 @@ final class LoginItem: ObservableObject {
     private func refreshDescription() {
         switch SMAppService.mainApp.status {
         case .enabled:
-            statusDescription = "memotoself starts automatically when you log in."
+            statusDescription = "MemoToSelf starts automatically when you log in."
         case .requiresApproval:
-            statusDescription = "Allow memotoself in System Settings → General → Login Items."
+            statusDescription = "Allow MemoToSelf in System Settings → General → Login Items."
         case .notFound:
             statusDescription = "Not registered as a login item."
         case .notRegistered:
