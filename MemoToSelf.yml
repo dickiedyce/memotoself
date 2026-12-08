@@ -9,9 +9,10 @@ options:
   xcodeVersion: "16.0"
 
 packages:
-  # Local house-style design system shared across the app family.
+  # House-style design system shared across the app family.
   HouseStyle:
-    path: ../HouseStyle
+    url: https://github.com/dickiedyce/HouseStyle
+    from: 0.1.0
 
 configFiles:
   Debug: Config/Common.xcconfig
